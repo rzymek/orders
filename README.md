@@ -21,3 +21,9 @@ Run `npm start` and open http://127.0.0.1:3000. Choose **New match**, keep one s
 For remote play, put this Node process behind HTTPS with a persistent writable volume. Configure `HOST`, `PORT` and `ORDERS_DB` (default `orders.sqlite`). Restrict access to trusted players because anyone reaching the service can create matches. The standalone file and Workers deployment remain solo.
 
 Choose **Practice** on the Node home page to face a scripted Blue service. **Retry same schedule** after turn five keeps the seed and shows the previous scores. Each attempt has a separate private link.
+
+## Group-count playtest
+
+Run `npm run playtest` for scripted Chromium checks with 4, 12 and 20 groups. Run `npm run playtest -- --human` with a display for untimed sessions. In each window, schedule half the groups to each depot by 08:30 and finish all five turns. After the results appear, answer the three questions in the terminal. The runner prints one JSON record per session and sends nothing to a server.
+
+These exercises use tutorial travel rules to isolate controls and map readability. Planning intervals start when orders become editable and include rehearsal and idle time. Browser automation timings measure the test runner. Use human sessions and a separate live match to assess duration and difficulty.

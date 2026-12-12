@@ -8,5 +8,5 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["server.ts", "build.ts", "test.ts", "*.test.ts"]
+  "include": ["playtest.ts", "server.ts", "build.ts", "test.ts", "*.test.ts"]
 }

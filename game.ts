@@ -37,7 +37,7 @@ const $ = (id: string) => document.getElementById(id)!,
   cv = document.querySelector("canvas")!,
   c = cv.getContext("2d")!,
   img = new Image(),
-  letters = "ABCDEF",
+  letters = "ABCDEFGHIJKLMNOPQRST",
   copy = structuredClone;
 const { depots, initial } = linden;
 let s: Snapshot = copy(initial),
@@ -220,7 +220,14 @@ function refresh() {
     "Turn " + Math.min(5, s.t / linden.turnLength + 1) + " / 5";
   $("phase").textContent = "● " + mode;
   $("goal").textContent =
-    "North " + scores[0] + "/3   ·   South " + scores[1] + "/3";
+    "North " +
+    scores[0] +
+    "/" +
+    s.g.length / 2 +
+    "   ·   South " +
+    scores[1] +
+    "/" +
+    s.g.length / 2;
   $("groups").innerHTML = view()
     .g.map(
       (h, i) =>
@@ -283,7 +290,9 @@ function refresh() {
         ? "Scenario complete · Reset to try again"
         : pen
           ? "Click to add stops · Drag to adjust · Esc to finish"
-          : "Bring three groups to each depot by 08:30 · Select a group to edit";
+          : "Bring " +
+            s.g.length / 2 +
+            " groups to each depot by 08:30 · Select a group to edit";
   $("valid").textContent = plan()
     ? errors.length
       ? "⚠ Timing"
@@ -716,7 +725,9 @@ function results() {
   }
   show(
     "<h2>" +
-      (score().every((x) => x === 3) ? "Delivery complete" : "Time is up") +
+      (score().every((x) => x === s.g.length / 2)
+        ? "Delivery complete"
+        : "Time is up") +
       "</h2>North and South received " +
       score().join(" and ") +
       " groups respectively.<p>" +

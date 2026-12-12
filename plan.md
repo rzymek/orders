@@ -46,3 +46,9 @@ Keep the desktop map, graphical orders, flat group selection, untimed planning a
 ## Decisions to revisit
 
 Choose a contemporary or WWII historical setting after the first multiplayer playtest. Keep the initial scenarios fictional and the rules abstract. Defer a scenario editor, campaign progression, mobile layouts and a sophisticated computer opponent.
+
+### Group-count checks · 2026-12-12
+
+Chromium completed all five turns with 4, 12 and 20 groups at 1440 × 900. Scripted first-turn route entry took 1.26, 2.18 and 4.01 seconds respectively. Final depot counts were 2/2, 6/6 and 10/10. Each run recorded exactly five planning intervals and no page errors. These measurements cover automated interaction only.
+
+Use `npm run playtest -- --human` to collect player planning times, accidental submissions, confusing symbols and unexplained outcomes. Human observations and live match duration remain outstanding. Keep the current dispatch and unloading rules until those sessions provide evidence for changes.
