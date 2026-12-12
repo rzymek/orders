@@ -91,3 +91,29 @@ test("reject impossible travel and double bookings", () => {
   state.g[1].r[0] = [[750, 200, 720]];
   assert.throws(() => resolveTurn(state, state.g, 0));
 });
+
+import { branchAt, effectiveTime } from "./simulation.ts";
+test("prepared switch moves immediately while a revision waits one minute", () => {
+  const s = crossing(),
+    a = s.g[0];
+  a.r[0] = [
+    [300, 390, 180],
+    [420, 390, 360],
+  ];
+  branchAt(a, 0);
+  a.r[1].push([300, 510, 360]);
+  a.a = 0;
+  const next = resolveTurn(s, s.g, 0).next;
+  const group = next.g[0];
+  group.a = 1;
+  assert.equal(effectiveTime(next, group), 180);
+  assert.deepEqual(resolveTurn(next, next.g, 0).next.g[0].p, [300, 510]);
+  group.r[1][0][1] = 490;
+  assert.equal(effectiveTime(next, group), 240);
+  const turn = resolveTurn(next, next.g, 0);
+  assert.deepEqual(
+    pos(playbackGroup(group, turn.events), 240, 180),
+    [300, 390],
+  );
+  assert.deepEqual(turn.next.g[0].p, [300, 490]);
+});

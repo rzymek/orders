@@ -2,6 +2,8 @@ import {
   linden,
   route,
   crossing,
+  branchAt,
+  effectiveTime,
   issues,
   earliest,
   clock,
@@ -151,7 +153,9 @@ function draw() {
     });
   });
   let displayed = (plan() ? V.g : (tracks ?? V.g)).map((g) =>
-    pos(g, time, V.t),
+    mode === "Rehearsal"
+      ? pos(g, Math.max(time, effectiveTime(V, g)), effectiveTime(V, g))
+      : pos(g, time, V.t),
   );
   V.g.forEach((g, i) => {
     let p = displayed[i],
@@ -221,6 +225,18 @@ function refresh() {
         ' stops</p><button onclick="alternate()">⇄ Use ' +
         (g.a ? "primary" : "alternate") +
         "</button>" +
+        (s.crossing && s.t
+          ? "<p>Active " +
+            clock(effectiveTime(s, g)) +
+            " · Prepared " +
+            clock(s.t) +
+            " · New " +
+            clock(s.t + 60) +
+            "</p>"
+          : "") +
+        (s.crossing && p && depotAt(p) < 0
+          ? '<button onclick="prepare()">Branch here</button>'
+          : "") +
         (p
           ? "<p>Stop " +
             (node + 1) +
@@ -309,6 +325,17 @@ function undo() {
     choose(sel);
   }
 }
+function prepare() {
+  const g = s.g[sel];
+  if (
+    g.r[g.a ^ 1].length &&
+    !confirm("Replace the other route with a branch at this stop?")
+  )
+    return;
+  saveUndo();
+  branchAt(g, node);
+  tool(true);
+}
 function alternate() {
   saveUndo();
   s.g[sel].a ^= 1;
@@ -383,7 +410,11 @@ cv.onpointermove = (e) => {
   if (plan() && pen && s.crossing && !drag && !errors.length) {
     const g = s.g[sel],
       prev = route(g).at(-1);
-    const min = earliest(prev ?? g.p, point(e), prev?.[2] ?? s.t);
+    const min = earliest(
+      prev ?? g.p,
+      point(e),
+      prev?.[2] ?? (s.t ? s.t + 60 : 0),
+    );
     $("tip").textContent =
       min > 900 ? "Out of reach by 08:30" : "Earliest arrival · " + clock(min);
   }
@@ -422,7 +453,11 @@ cv.onpointerup = (e) => {
         Math.min(
           linden.duration,
           s.crossing
-            ? earliest(r.at(-1) ?? s.g[sel].p, drag.p, r.at(-1)?.[2] ?? s.t)
+            ? earliest(
+                r.at(-1) ?? s.g[sel].p,
+                drag.p,
+                r.at(-1)?.[2] ?? (s.t ? s.t + 60 : 0),
+              )
             : (r.at(-1)?.[2] ?? s.t) + 120,
         ),
       ]) - 1;
@@ -519,7 +554,7 @@ function switchPuzzle() {
 function help() {
   if (s.crossing)
     return show(
-      "<h2>Mill Crossing</h2>Deliver three groups to each depot by 08:30. Each depot accepts one group per turn. An arrival exactly at the turn boundary counts toward the ending turn.<p>Draw a route ending inside a green circle. Deliveries are permanent. Travel covers up to 60 map units per minute. Point at the map while drawing to see the earliest arrival. Click a stop to schedule a later turn.</p>",
+      "<h2>Mill Crossing</h2>Deliver three groups to each depot by 08:30. Each depot accepts one group per turn. An arrival exactly at the turn boundary counts toward the ending turn.<p>Draw a route ending inside a green circle. Deliveries are permanent. Travel covers up to 60 map units per minute. Point at the map while drawing to see the earliest arrival. Click a stop to schedule a later turn.</p><p>Select a waypoint and choose Branch here. Draw the new ending, then switch back to keep it in reserve. Both routes go out together. After turn one, an unchanged route starts immediately and edited orders take one minute to arrive.</p>",
     );
   show(
     "<h2>Linden Valley</h2>Bring exactly three courier groups into each green circle by 08:30. Five turns, no real-time deadline. Four routes are started. E and F need your help.<p>Select a letter, choose Draw route and click stops. Click a white stop to edit its arrival, drag to move it, or use ⌫ to delete. Times must increase. Scroll to zoom and drag to pan.</p><p>Use alternate switches to a separate route from the current position. Only the active route runs. Unused future stops remain available next turn.</p><p>Rehearse previews the schedule. Commit runs three minutes. Groups travel in straight lines at the speed set by arrival times. Terrain is illustrative. Save stores one planning snapshot in this browser.</p>",

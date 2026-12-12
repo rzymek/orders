@@ -2,7 +2,7 @@ export type Seconds = number;
 export type Point = [x: number, y: number];
 export type Stop = [...Point, arrival: Seconds];
 export type Plan = { id: string; a: number; r: [Stop[], Stop[]] };
-export type Group = Plan & { docked?: number; p: Point };
+export type Group = Plan & { issued?: Plan["r"]; docked?: number; p: Point };
 export type State = { crossing?: boolean; g: Group[]; t: Seconds };
 export type Scenario = {
   depots: Point[];
@@ -14,7 +14,7 @@ export type TurnEvent = {
   id: string;
   t: Seconds;
   p: Point;
-  kind: "arrival" | "boundary";
+  kind: "arrival" | "boundary" | "dispatch";
 };
 export type Turn = {
   start: State;
@@ -115,11 +115,12 @@ export function resolveTurn(state: State, plans: Plan[], seed: number): Turn {
   const start: State = {
     ...(state.crossing ? { crossing: true } : {}),
     t: state.t,
-    g: state.g.map(({ id, p, docked }) => {
+    g: state.g.map(({ id, p, docked, issued }) => {
       const plan = byId.get(id);
       if (!plan || !route(plan) || !validRoute(route(plan), state.t))
         throw new Error("Invalid plan for " + id);
       return structuredClone({
+        ...(issued ? { issued } : {}),
         ...(docked === undefined ? {} : { docked }),
         id,
         p,
@@ -133,17 +134,21 @@ export function resolveTurn(state: State, plans: Plan[], seed: number): Turn {
   const g = structuredClone(start.g);
   for (const group of g) {
     const id = group.id;
+    const depart = effectiveTime(start, group);
+    if (depart > start.t && route(group).length)
+      events.push({ id, t: depart, p: [...group.p], kind: "dispatch" });
     for (const [x, y, arrival] of route(group)) {
       if (arrival > t) break;
       if (state.crossing && depotAt([x, y]) >= 0)
         group.docked = depotAt([x, y]);
       events.push({ id, t: arrival, p: [x, y], kind: "arrival" });
     }
-    group.p = pos(group, t, start.t);
+    group.p = pos(group, t, depart);
     if (!route(group).some((stop) => stop[2] === t))
       events.push({ id, t, p: [...group.p], kind: "boundary" });
     for (const i of [0, 1])
       group.r[i] = group.r[i].filter((stop) => stop[2] > t);
+    if (state.crossing) group.issued = structuredClone(group.r);
   }
   events.sort((a, b) => a.t - b.t);
   return { start, next: { ...start, t, g }, events, seed };
@@ -180,12 +185,13 @@ export function issues(state: State) {
   const slots = new Map<string, string>();
   for (const g of state.g) {
     let from: number[] = g.p,
-      t = state.t;
+      t = effectiveTime(state, g);
     const stops = route(g);
     stops.forEach((p, index) => {
       const add = (message: string) =>
         result.push({ id: g.id, index, message });
-      if (!validRoute([p], t)) add("Choose a later time by 08:30");
+      if (!validRoute([p], t))
+        add("Choose a time after " + clock(t) + " by 08:30");
       else if (state.crossing) {
         const min = earliest(from, p, t);
         if (g.docked !== undefined)
@@ -213,4 +219,18 @@ export function issues(state: State) {
 }
 export function clock(t: Seconds) {
   return new Date((29700 + Math.floor(t)) * 1000).toISOString().slice(11, 16);
+}
+
+// Both routes are issued together. A later edit requires a fresh dispatch.
+export function effectiveTime(state: State, g: Group) {
+  if (!state.crossing || !state.t) return state.t;
+  const issued = g.issued?.[g.a];
+  const unchanged =
+    issued && JSON.stringify(issued) === JSON.stringify(route(g));
+  return state.t + (unchanged ? 0 : 60);
+}
+export function branchAt(g: Group, index: number) {
+  const prefix = structuredClone(route(g).slice(0, index + 1));
+  g.a ^= 1;
+  g.r[g.a] = prefix;
 }
