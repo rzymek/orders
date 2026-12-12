@@ -51,4 +51,31 @@ test("private drafts survive restart", async (t) => {
   assert.equal(other.brief, briefs[1]);
   assert.ok(!JSON.stringify(other).includes(briefs[0]));
   assert.ok(!JSON.stringify(other).includes("321.25"));
+
+  const first = { turn: 1, plans };
+  assert.equal((await post("commit", a, first)).status, 200);
+  assert.equal((await post("commit", a, first)).status, 200);
+  assert.equal((await post("draft", a, first)).status, 409);
+  await close();
+  app = await start();
+  assert.equal((await view(a)).locked, true);
+  assert.equal(
+    (await post("commit", b, { turn: 1, plans: other.draft })).status,
+    200,
+  );
+  assert.equal((await post("commit", a, first)).status, 409);
+  const submit = async (key: string) => {
+    const { draft } = await view(key);
+    return { turn: 2, plans: draft };
+  };
+  const left = await submit(a),
+    right = await submit(b);
+  await Promise.all(
+    [a, b, a, b].map((key) => post("commit", key, key === a ? left : right)),
+  );
+  await close();
+  app = await start();
+  assert.equal((await view(b)).history.length, 2);
+  assert.equal((await view(a)).turn, 3);
+  assert.ok(!JSON.stringify(await view(b)).includes("321.25"));
 });

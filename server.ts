@@ -1,3 +1,5 @@
+import { settle } from "./match.ts";
+import { issues } from "./simulation.ts";
 import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { randomBytes, createHash } from "node:crypto";
@@ -119,23 +121,50 @@ export function service(path: string) {
       const match: Match = JSON.parse(String(row.data));
       if (match.version !== version)
         return send(409, { error: "Scenario version unavailable" });
-      const state = match.states[seat];
       const turn = match.history.length + 1;
-      if (req.url === "/api/draft") {
-        if (body.turn !== turn || turn > 5 || match.locked[seat])
-          return send(409, {});
-        match.drafts[seat] = validate(state, body.plans);
-        db.prepare("UPDATE matches SET data=? WHERE rowid=?").run(
-          JSON.stringify(match),
-          row.rowid,
-        );
+      if (req.url === "/api/draft" || req.url === "/api/commit") {
+        if (body.turn !== turn || turn > 5)
+          return send(409, { error: "Stale turn" });
+        const draft = validate(match.states[seat], body.plans);
+        const commit = req.url === "/api/commit";
+        if (match.locked[seat]) {
+          if (
+            !commit ||
+            JSON.stringify(draft) !== JSON.stringify(match.drafts[seat])
+          )
+            return send(409, { error: "Plan locked" });
+        } else {
+          match.drafts[seat] = draft;
+          if (commit) {
+            const current = match.states[seat];
+            const errors = issues({
+              ...current,
+              g: current.g.map((g, i) => ({ ...g, ...draft[i] })),
+            });
+            if (errors.length) return send(422, { errors });
+            match.locked[seat] = true;
+            if (match.locked.every(Boolean)) {
+              const result = settle(match.states, match.drafts);
+              match.history.push(result);
+              match.states = [result[0].turn.next, result[1].turn.next];
+              match.drafts = [plans(match.states[0]), plans(match.states[1])];
+              match.locked = [false, false];
+            }
+          }
+          // Persist both locks and any outcome in one conditional write.
+          const updated = db
+            .prepare("UPDATE matches SET data=? WHERE rowid=? AND data=?")
+            .run(JSON.stringify(match), row.rowid, row.data);
+          if (!updated.changes) return send(409, { error: "Refresh match" });
+        }
       } else if (req.url !== "/api/view") return send(404, {});
+      const state = match.states[seat];
       send(200, {
         version,
         seat,
         brief: briefs[seat],
         rules,
-        turn,
+        turn: match.history.length + 1,
         state,
         draft: match.drafts[seat],
         locked: match.locked[seat],
