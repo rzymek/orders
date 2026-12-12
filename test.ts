@@ -49,7 +49,19 @@ try {
   }
   assert.deepEqual(errors, []);
   assert.match(await p.innerText("dialog"), /Delivery complete/);
-  console.log("Five turns passed");
+  await click("dialog button");
+  p.once("dialog", (dialog) => dialog.accept());
+  await p.selectOption("#puzzle", { index: 1 });
+  await click("dialog button");
+  assert.match(await p.innerText("#valid"), /Idle ABCDEF/);
+  await p.evaluate("s.g[0].r[0]=[[750,200,60]];node=0;refresh()");
+  assert.ok(await p.isDisabled("#commit"));
+  assert.match(await p.innerText("#tip"), /Allow travel until 08:25/);
+  await p.locator("#edit input").fill("08:25");
+  await p.locator("#edit input").blur();
+  assert.ok(await p.isEnabled("#commit"));
+  assert.deepEqual(errors, []);
+  console.log("Five turns and Mill Crossing validation passed");
 } finally {
   await browser.close();
 }

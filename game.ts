@@ -54,12 +54,13 @@ let s: Snapshot = copy(initial),
   base = 0,
   end = linden.duration,
   last = 0,
-  errors: string[] = [];
+  errors: string[] = [],
+  invalid: ReturnType<typeof issues> = [];
 const plan = () => mode === "Planning",
   stamp = (t: number) =>
     new Date((29700 + Math.floor(t)) * 1000).toISOString().slice(11, 16),
   dist = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]),
-  arrived = (p: number[]) => depots.findIndex((q) => dist(p, q) <= 44);
+  arrived = depotAt;
 function view() {
   return mode === "Replay" ? s.prev! : (pending?.start ?? s);
 }
@@ -139,8 +140,13 @@ function draw() {
       c.setLineDash([]);
       if (j == g.a)
         r.forEach((p, n) => {
-          dot(p, 5, i == sel && n == node ? col : "white", col);
-          if (i == sel && plan()) label(p, stamp(p[2]), "#172c4a", 25);
+          const bad =
+            plan() &&
+            invalid.some((issue) => issue.id === g.id && issue.index === n);
+          if (bad) dot(p, 9, "#cb283c", "white");
+          else dot(p, 5, i == sel && n == node ? col : "white", col);
+          if (i == sel && plan())
+            label(p, stamp(p[2]), bad ? "#ae1a30" : "#172c4a", 25);
         });
     });
   });
@@ -165,7 +171,15 @@ function refresh() {
     time = base = s.t;
     end = linden.duration;
   }
-  errors = issues(s).map(
+  invalid = issues(s);
+  const idle = s.g
+    .filter(
+      (g) =>
+        !route(g).length &&
+        (s.crossing ? g.docked === undefined : arrived(g.p) < 0),
+    )
+    .map((g) => g.id);
+  errors = invalid.map(
     (issue) => issue.id + " " + (issue.index + 1) + " · " + issue.message,
   );
   ($("puzzle") as HTMLSelectElement).disabled = !plan();
@@ -221,7 +235,7 @@ function refresh() {
   $("tip").textContent = !plan()
     ? "Scrub the timeline or press play"
     : errors.length
-      ? "Check arrival times for " + errors.join(", ")
+      ? "⚠ " + (errors.find((e) => e.startsWith(g.id + " ")) ?? errors[0])
       : s.t == linden.duration
         ? "Scenario complete · Reset to try again"
         : pen
@@ -230,7 +244,9 @@ function refresh() {
   $("valid").textContent = plan()
     ? errors.length
       ? "⚠ Timing"
-      : "✓ Plan valid"
+      : idle.length && s.t < 900
+        ? "⚠ Idle " + idle.join("")
+        : "✓ Plan valid"
     : "12×";
   $("play").textContent = plan()
     ? "▷ Rehearse"
@@ -385,7 +401,8 @@ cv.onpointermove = (e) => {
     dy = drag.dy + v;
   }
   drag.moved = true;
-  draw();
+  if (drag.stop) refresh();
+  else draw();
 };
 cv.onpointerup = (e) => {
   if (
