@@ -68,7 +68,9 @@ const plan = () => mode === "Planning",
   dist = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]),
   arrived = depotAt;
 function view() {
-  return mode === "Replay" ? s.prev! : (pending?.start ?? s);
+  return mode === "Replay"
+    ? (reviewing?.round.turn.start ?? s.prev!)
+    : (pending?.start ?? s);
 }
 function score() {
   return depots.map(
@@ -498,7 +500,7 @@ onkeydown = (e) => {
 function start(m: string, run = true) {
   pending = m === "Execution" ? resolveTurn(s, s.g, s.seed ?? 0) : undefined;
   mode = m;
-  const events = pending?.events ?? (m === "Replay" ? s.events : undefined);
+  const events = pending?.events ?? (m === "Replay" ? (reviewing?.round.turn.events ?? s.events) : undefined);
   tracks = events ? view().g.map((g) => playbackGroup(g, events)) : undefined;
   pen = false;
   node = -1;
@@ -545,6 +547,14 @@ $("commit").onclick = () => {
   if (mode === "Submitting" || mode === "Waiting") return;
   if (plan()) return s.t === linden.duration ? results() : start("Execution");
   if (mode === "Execution") return finish();
+  if (reviewing) {
+    reviewing = undefined;
+    mode = "Planning";
+    running = false;
+    refresh();
+    results();
+    return;
+  }
   running = false;
   mode = "Planning";
   refresh();
@@ -567,6 +577,116 @@ function show(html: string) {
     "<br><button class=blue onclick=\"$('modal').close()\">Close</button>";
   ($("modal") as HTMLDialogElement).showModal();
 }
+let reviewing: { round: PersonalRound; seat: number } | undefined;
+function replayRound(index: number, seat: number) {
+  const round = online!.review!.rounds[index][seat];
+  reviewing = { round, seat };
+  ($("modal") as HTMLDialogElement).close();
+  start("Replay");
+}
+function reviewTimeline() {
+  const { rounds } = online!.review!;
+  return rounds
+    .map((pair, index) => {
+      const sections = pair
+        .map(({ turn, denied }, seat) => {
+          const orders = turn.start.g
+            .map((g, i) => {
+              const previous = rounds[index - 1]?.[seat].turn.next.g[i];
+              const status = !previous
+                ? "Original"
+                : JSON.stringify(g.r) !== JSON.stringify(previous.r)
+                  ? "Revised"
+                  : g.a !== previous.a
+                    ? "Switched"
+                    : "Standing";
+              const paths = g.r.map(
+                (path, j) =>
+                  (g.a === j ? "Active" : "Reserve") +
+                  " · " +
+                  (path
+                    .map(
+                      ([x, y, t]) =>
+                        clock(t) +
+                        " (" +
+                        Math.round(x) +
+                        ", " +
+                        Math.round(y) +
+                        ")",
+                    )
+                    .join(" → ") || "Idle"),
+              );
+              return (
+                "<p><b>" +
+                g.id +
+                " · " +
+                status +
+                "</b><br>" +
+                paths.join("<br>") +
+                "</p>"
+              );
+            })
+            .join("");
+          const log = turn.events
+            .filter((e) => e.kind !== "boundary")
+            .map((e) => {
+              const depot = depotAt(e.p);
+              return (
+                clock(e.t) +
+                " · " +
+                e.id +
+                " " +
+                (e.kind === "dispatch"
+                  ? "orders received"
+                  : depot < 0
+                    ? "waypoint"
+                    : (depot ? "South" : "North") +
+                      (denied.includes(e.id) ? " refused" : " accepted"))
+              );
+            });
+          const delivered = turn.next.g.filter((g) => g.docked !== undefined);
+          const north = delivered.filter((g) => g.docked === 0).length;
+          const pairs = Math.min(north, delivered.length - north);
+          const total = seat
+            ? delivered.length +
+              " × 2 + " +
+              pairs +
+              " pairs × 2 = " +
+              2 * (delivered.length + pairs)
+            : delivered
+                .map((g) => g.id + " +" + (6 - Math.ceil(g.completeAt! / 180)))
+                .join(", ") || "0";
+          return (
+            "<h4>" +
+            (seat ? "Blue" : "Amber") +
+            ' <button onclick="replayRound(' +
+            index +
+            "," +
+            seat +
+            ')">Watch</button></h4>' +
+            (log.join("<br>") || "No arrivals") +
+            "<p>Score to date · " +
+            total +
+            "</p><details><summary>Orders and revisions</summary>" +
+            orders +
+            "</details>"
+          );
+        })
+        .join("");
+      return (
+        '<details class="round"><summary>Turn ' +
+        (index + 1) +
+        " · " +
+        clock(index * 180) +
+        " – " +
+        clock((index + 1) * 180) +
+        "</summary>" +
+        sections +
+        "</details>"
+      );
+    })
+    .join("");
+}
 function results() {
   if (online?.review) {
     const { briefs, scores } = online.review;
@@ -580,7 +700,8 @@ function results() {
         "</h2>" +
         briefs
           .map((b, i) => "<p>" + b + " · " + scores[i] + " pts</p>")
-          .join(""),
+          .join("") +
+        reviewTimeline(),
     );
   }
   show(
@@ -756,7 +877,10 @@ function onlineControls() {
   }
   if (!online) return;
   $("goal").textContent =
-    (online.seat ? "Blue" : "Amber") + " · " + online.score + " pts";
+    (online.seat ? "Blue" : "Amber") +
+    (online.review
+      ? " · " + online.score + " pts"
+      : " · " + (online.locked ? "Locked" : "Private"));
   if (mode === "Waiting") {
     $("tip").textContent =
       "Plan locked · Waiting for the other service. Return with your private link.";
@@ -764,7 +888,12 @@ function onlineControls() {
     for (const id of ["commit", "play", "slider"])
       ($(id) as HTMLButtonElement).disabled = true;
   } else if (mode === "Replay") {
-    const denied = online.history.at(-1)?.denied;
+    if (reviewing) {
+      $("commit").textContent = "Back to review";
+      $("turn").textContent = "Turn " + (base / 180 + 1) + " / 5";
+      $("goal").textContent = reviewing.seat ? "Blue" : "Amber";
+    }
+    const denied = reviewing?.round.denied ?? online.history.at(-1)?.denied;
     $("tip").textContent = denied?.length
       ? "Depot full · Reschedule " + denied.join(", ")
       : "No deliveries refused";

@@ -54,5 +54,13 @@ test("isolated sessions resume a locked match and finish independently", async (
     await page.click("#commit");
     await page.waitForSelector("dialog[open]");
     assert.match(await page.innerText("dialog"), /Draw/);
+    assert.equal(await page.locator(".round").count(), 5);
+    await page.click(".round:first-of-type > summary");
+    await page.locator(".round button").first().click();
+    await page.waitForFunction("mode==='Replay'&&base===0");
+    assert.equal(await page.evaluate("tracks[0].r[0][0][0]"),321.25);
+    await page.click("#commit");
+    await page.waitForSelector("dialog[open]");
+    assert.equal(await page.evaluate("s.t"), 900);
   }
 });

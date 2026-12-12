@@ -38,7 +38,7 @@ Keep the desktop map, graphical orders, flat group selection, untimed planning a
 
 ## 4. Review and playtest
 
-- [ ] Build a full-match timeline with original plans, revisions, observed events and final scoring. Reveal both objectives after the match. Keep in-play reports qualitative and expose calculations in review.
+- [x] Build a full-match timeline with original plans, revisions, observed events and final scoring. Reveal both objectives after the match. Keep in-play reports qualitative and expose calculations in review.
 - [ ] Test a scripted solo opponent with repeatable seeds and a retry option. Compare attempts against the same starting conditions.
 - [ ] Playtest with 4, 12 and 20 groups. Record planning time, accidental submissions, confusing symbols and unexplained outcomes. Target roughly one hour for live matches without imposing a timer.
 - [ ] Use playtest results to tune delay, variability and scenario length before adding more content.
