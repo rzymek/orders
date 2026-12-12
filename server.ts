@@ -65,7 +65,10 @@ export function service(path: string) {
   db.exec(
     "CREATE TABLE IF NOT EXISTS matches (amber TEXT UNIQUE, blue TEXT UNIQUE, data TEXT NOT NULL)",
   );
-  const html = readFileSync("Orders.html");
+  const html = readFileSync("Orders.html", "utf8").replace(
+    "<header>",
+    '<header><button id="create" onclick="createMatch()">New match</button>',
+  );
   const server = createServer(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Referrer-Policy", "no-referrer");

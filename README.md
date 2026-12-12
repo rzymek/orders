@@ -13,3 +13,9 @@ secrets, CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN (Workers Scripts Edit
 for that account). Run Deploy Orders manually on main once after adding them.
 Future pushes deploy after tests pass. Leave Workers Builds disconnected to
 avoid duplicate deployments.
+
+## Private matches on Node 24
+
+Run `npm start` and open http://127.0.0.1:3000. Choose **New match**, keep one seat link and share the other privately. Each link grants full control of its seat. Save drafts before leaving. Locked plans and results persist automatically. Reopen the same link to resume. After turn five both players can review both services.
+
+For remote play, put this Node process behind HTTPS with a persistent writable volume. Configure `HOST`, `PORT` and `ORDERS_DB` (default `orders.sqlite`). Restrict access to trusted players because anyone reaching the service can create matches. The standalone file and Workers deployment remain solo.

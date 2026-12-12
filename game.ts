@@ -328,6 +328,7 @@ function refresh() {
       el.disabled = !plan() || s.t === linden.duration;
       el.classList.toggle("on", i === Number(pen));
     });
+  onlineControls();
   draw();
 }
 function choose(i: number) {
@@ -534,6 +535,14 @@ function finish() {
   if (s.t === linden.duration) results();
 }
 $("commit").onclick = () => {
+  if (syncing) return;
+  if (online && plan() && !online.review) {
+    mode = "Submitting";
+    refresh();
+    void syncMatch("commit");
+    return;
+  }
+  if (mode === "Submitting" || mode === "Waiting") return;
   if (plan()) return s.t === linden.duration ? results() : start("Execution");
   if (mode === "Execution") return finish();
   running = false;
@@ -559,6 +568,21 @@ function show(html: string) {
   ($("modal") as HTMLDialogElement).showModal();
 }
 function results() {
+  if (online?.review) {
+    const { briefs, scores } = online.review;
+    return show(
+      "<h2>" +
+        (scores[0] === scores[1]
+          ? "Draw"
+          : scores[0] > scores[1]
+            ? "Amber wins"
+            : "Blue wins") +
+        "</h2>" +
+        briefs
+          .map((b, i) => "<p>" + b + " · " + scores[i] + " pts</p>")
+          .join(""),
+    );
+  }
   show(
     "<h2>" +
       (score().every((x) => x === 3) ? "Delivery complete" : "Time is up") +
@@ -579,6 +603,14 @@ function switchPuzzle() {
   help();
 }
 function help() {
+  if (online)
+    return show(
+      "<h2>Private briefing</h2>" +
+        online.brief +
+        "<p>" +
+        online.rules +
+        "</p><p>Save drafts before leaving. Commit locks orders. Bookmark your private link to return.</p>",
+    );
   if (s.crossing)
     return show(
       "<h2>Mill Crossing</h2>Deliver three groups to each depot by 08:30. Each depot accepts one group per turn. An arrival exactly at the turn boundary counts toward the ending turn.<p>Draw a route ending inside a green circle. Deliveries are permanent. One in four unloads takes an extra minute. Arrival reserves the slot, but unloading must finish by 08:30. Rehearsal omits delays. Replay lists them. Travel covers up to 60 map units per minute. Point at the map while drawing to see the earliest arrival. Click a stop to schedule a later turn.</p><p>Select a waypoint and choose Branch here. Draw the new ending, then switch back to keep it in reserve. Both routes go out together. After turn one, an unchanged route starts immediately and edited orders take one minute to arrive.</p>",
@@ -606,6 +638,10 @@ function resetGame() {
 }
 function fileOp(write: number) {
   if (!plan()) return show("Return to planning first.");
+  if (online) {
+    void syncMatch("draft");
+    return;
+  }
   try {
     if (write) {
       localStorage.ordersLinden = JSON.stringify(s);
@@ -617,6 +653,135 @@ function fileOp(write: number) {
   } catch {
     show("Browser storage unavailable.");
   }
+}
+type PersonalRound = { turn: Turn; denied: string[] };
+type MatchView = {
+  seat: number;
+  turn: number;
+  locked: boolean;
+  brief: string;
+  rules: string;
+  state: State;
+  draft: Group[];
+  score: number;
+  history: PersonalRound[];
+  review?: { scores: number[]; briefs: string[]; rounds: PersonalRound[][] };
+};
+let online: MatchView | undefined;
+let syncing = false;
+const token = location.hash.slice(1);
+async function requestMatch(action: string) {
+  const response = await fetch("/api/" + action, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: token },
+    body: JSON.stringify({
+      turn: online?.turn,
+      plans: s.g.map(({ id, a, r }) => ({ id, a, r })),
+    }),
+  });
+  if (!response.ok) throw Error(String(response.status));
+  return response.json();
+}
+async function createMatch() {
+  try {
+    const { links } = await requestMatch("create");
+    show(
+      "<h2>Private match</h2>Keep your own link private and send only the other link to your opponent. Anyone with a link can play that seat." +
+        links
+          .map(
+            (link: string, i: number) =>
+              '<p><a target="_blank" rel="noopener" href="' +
+              link +
+              '">' +
+              (i ? "Blue" : "Amber") +
+              '</a> <input readonly onclick="this.select()" value="' +
+              location.origin +
+              link +
+              '"></p>',
+          )
+          .join(""),
+    );
+  } catch {
+    show("Unable to create match. Please retry.");
+  }
+}
+async function syncMatch(action: string, first = false) {
+  if (syncing) return;
+  syncing = true;
+  try {
+    const data: MatchView = await requestMatch(action);
+    if (action === "draft") {
+      show("Draft saved to your private link.");
+      return;
+    }
+    const advanced = online && data.turn > online.turn;
+    online = data;
+    const previous = data.history.at(-1)?.turn;
+    const snapshot: Snapshot = {
+      ...data.state,
+      prev: previous?.start,
+      events: previous?.events,
+    };
+    snapshot.g = snapshot.g.map((g, i) => ({ ...g, ...data.draft[i] }));
+    restore(snapshot);
+    if (data.locked) {
+      mode = "Waiting";
+      refresh();
+    } else if (advanced) start("Replay");
+    else if (first) {
+      if (data.review) results();
+      else help();
+    }
+  } catch (error) {
+    if (mode === "Submitting") {
+      mode = "Planning";
+      refresh();
+    }
+    if (online?.locked) $("tip").textContent = "Reconnecting…";
+    else
+      show(
+        String(error).includes("409")
+          ? "Turn changed or already locked. Reload your link."
+          : "Unable to sync. Check the link or connection and retry.",
+      );
+  } finally {
+    syncing = false;
+    if (online?.locked) setTimeout(() => syncMatch("view"), 2000);
+  }
+}
+function onlineControls() {
+  if (mode === "Connecting" || mode === "Submitting") {
+    for (const id of ["commit", "play", "slider"])
+      ($(id) as HTMLButtonElement).disabled = true;
+  }
+  if (!online) return;
+  $("goal").textContent =
+    (online.seat ? "Blue" : "Amber") + " · " + online.score + " pts";
+  if (mode === "Waiting") {
+    $("tip").textContent =
+      "Plan locked · Waiting for the other service. Return with your private link.";
+    $("commit").textContent = "Committed";
+    for (const id of ["commit", "play", "slider"])
+      ($(id) as HTMLButtonElement).disabled = true;
+  } else if (mode === "Replay") {
+    const denied = online.history.at(-1)?.denied;
+    $("tip").textContent = denied?.length
+      ? "Depot full · Reschedule " + denied.join(", ")
+      : "No deliveries refused";
+  } else if (plan() && !errors.length && !pen)
+    $("tip").textContent = online.review
+      ? "Match complete · Open results"
+      : "Shared depots · Save your draft before leaving";
+}
+
+if ($("create") && token) {
+  document
+    .querySelectorAll<HTMLElement>(
+      "header button:not([onclick='help()']):not([onclick='fileOp(1)']),#puzzle",
+    )
+    .forEach((el) => (el.hidden = true));
+  mode = "Connecting";
+  void syncMatch("view", true);
 }
 onresize = draw;
 img.onload = draw;
