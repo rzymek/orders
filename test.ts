@@ -11,8 +11,12 @@ try {
   p.on("pageerror", (e) => errors.push(e.message));
   await p.setContent(readFileSync("Orders.html", "utf8"));
   const click = (s: string) => p.click(s);
+  const snapshot = () => p.evaluate("JSON.stringify(s)");
+  const draft = await snapshot();
   await click("#play");
+  await p.locator("#slider").fill("450");
   await click("#commit");
+  assert.equal(await snapshot(), draft);
   await click("#edit button");
   for (const i of [4, 5]) {
     await p.evaluate("choose(" + i + ");tool(true)");
@@ -25,12 +29,22 @@ try {
     );
     await p.locator("canvas").click({ position: point });
   }
+  // Advance the animation clock through the normal completion path.
+  const solution = await snapshot();
+  await click("#commit");
+  await p.evaluate("last -= 16000");
+  await p.waitForFunction("mode === 'Planning'");
+  const played = await snapshot();
+  await p.evaluate("restore(" + solution + ")");
   for (let i = 0; i < 5; i++) {
     await click("#commit");
     await click("#commit");
     if (i === 0) {
+      assert.equal(await snapshot(), played);
       await click("#replay");
+      await p.locator("#slider").fill("180");
       await click("#commit");
+      assert.equal(await snapshot(), played);
     }
   }
   assert.deepEqual(errors, []);

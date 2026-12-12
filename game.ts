@@ -1,11 +1,24 @@
-type Group = { p: number[]; a: number; r: number[][][] };
-type State = { g: Group[]; t: number; prev?: State };
+import {
+  linden,
+  route,
+  validRoute,
+  pos,
+  resolveTurn,
+  playbackGroup,
+  type State,
+  type Group,
+  type Turn,
+  type Point,
+} from "./simulation.js";
+type Snapshot = State & { prev?: State; events?: Turn["events"] };
+let pending: Turn | undefined;
+let tracks: Group[] | undefined;
 type Drag = {
   x: number;
   y: number;
   dx: number;
   dy: number;
-  p: number[];
+  p: Point;
   ignore?: boolean;
   stop?: boolean;
   moved?: boolean;
@@ -16,54 +29,8 @@ const $ = (id: string) => document.getElementById(id)!,
   img = new Image(),
   letters = "ABCDEF",
   copy = structuredClone;
-const depots = [
-    [750, 200],
-    [990, 640],
-  ],
-  initial: State = {
-    t: 0,
-    g: [
-      [240, 390],
-      [520, 210],
-      [840, 350],
-      [600, 650],
-      [355, 610],
-      [1070, 390],
-    ].map((p, i) => ({
-      p,
-      a: 0,
-      r: [
-        [
-          [
-            [405, 380, 120],
-            [560, 410, 240],
-            [750, 200, 420],
-          ],
-          [
-            [440, 170, 180],
-            [750, 200, 420],
-          ],
-          [
-            [890, 500, 180],
-            [990, 640, 300],
-          ],
-          [
-            [710, 670, 120],
-            [990, 640, 360],
-          ],
-          [],
-          [],
-        ][i],
-        i
-          ? []
-          : [
-              [440, 170, 240],
-              [750, 200, 480],
-            ],
-      ],
-    })),
-  };
-let s = copy(initial),
+const { depots, initial } = linden;
+let s: Snapshot = copy(initial),
   sel = 0,
   node = -1,
   pen = false,
@@ -76,35 +43,21 @@ let s = copy(initial),
   X: number,
   Y: number,
   drag: Drag | null,
-  stack: State[] = [],
+  stack: Snapshot[] = [],
   mode = "Planning",
   running = false,
   time = 0,
   base = 0,
-  end = 900,
+  end = linden.duration,
   last = 0,
   errors: string[] = [];
 const plan = () => mode === "Planning",
-  route = (g: Group) => g.r[g.a],
   stamp = (t: number) =>
     new Date((29700 + Math.floor(t)) * 1000).toISOString().slice(11, 16),
   dist = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]),
   arrived = (p: number[]) => depots.findIndex((q) => dist(p, q) <= 44);
-function pos(g: Group, t: number, start: number) {
-  let [x, y] = g.p;
-  for (let [u, v, b] of route(g)) {
-    if (t < b) {
-      let f = (t - start) / (b - start);
-      return [x + (u - x) * f, y + (v - y) * f];
-    }
-    x = u;
-    y = v;
-    start = b;
-  }
-  return [x, y];
-}
 function view() {
-  return mode === "Replay" ? s.prev! : s;
+  return mode === "Replay" ? s.prev! : (pending?.start ?? s);
 }
 function score() {
   return depots.map((_, i) => s.g.filter((g) => arrived(g.p) == i).length);
@@ -184,7 +137,9 @@ function draw() {
         });
     });
   });
-  let displayed = V.g.map((g) => pos(g, time, V.t));
+  let displayed = (plan() ? V.g : (tracks ?? V.g)).map((g) =>
+    pos(g, time, V.t),
+  );
   V.g.forEach((g, i) => {
     let p = displayed[i],
       near = displayed
@@ -201,24 +156,18 @@ function draw() {
 function refresh() {
   if (plan()) {
     time = base = s.t;
-    end = 900;
+    end = linden.duration;
   }
   errors = [];
   s.g.forEach((g, i) => {
-    let t = s.t;
-    for (let p of route(g)) {
-      if (!(p[2] > t && p[2] <= 900)) {
-        errors.push(letters[i]);
-        break;
-      }
-      t = p[2];
-    }
+    if (!validRoute(route(g), s.t)) errors.push(letters[i]);
   });
   let g = s.g[sel],
     r = route(g),
     p = r[node],
     scores = score();
-  $("turn").textContent = "Turn " + Math.min(5, s.t / 180 + 1) + " / 5";
+  $("turn").textContent =
+    "Turn " + Math.min(5, s.t / linden.turnLength + 1) + " / 5";
   $("phase").textContent = "● " + mode;
   $("goal").textContent =
     "North " + scores[0] + "/3   ·   South " + scores[1] + "/3";
@@ -243,7 +192,7 @@ function refresh() {
     )
     .join("");
   $("edit").innerHTML =
-    plan() && s.t < 900
+    plan() && s.t < linden.duration
       ? "<hr><p>Group " +
         letters[sel] +
         " · " +
@@ -266,7 +215,7 @@ function refresh() {
     ? "Scrub the timeline or press play"
     : errors.length
       ? "Check arrival times for " + errors.join(", ")
-      : s.t == 900
+      : s.t == linden.duration
         ? "Scenario complete · Reset to try again"
         : pen
           ? "Click to add stops · Drag to adjust · Esc to finish"
@@ -282,7 +231,7 @@ function refresh() {
       ? "Ⅱ Pause"
       : "▷ Play";
   $("commit").textContent = plan()
-    ? s.t === 900
+    ? s.t === linden.duration
       ? "Results"
       : "Commit plan"
     : mode === "Execution"
@@ -290,14 +239,15 @@ function refresh() {
       : "Back to plan";
   ($("replay") as HTMLButtonElement).disabled = !plan() || !s.prev;
   ($("play") as HTMLButtonElement).disabled =
-    plan() && (!!errors.length || s.t === 900);
+    plan() && (!!errors.length || s.t === linden.duration);
   ($("commit") as HTMLButtonElement).disabled = plan() && !!errors.length;
   let bar = $("slider") as HTMLInputElement;
   bar.min = String(base);
   bar.max = String(end);
   bar.disabled =
-    mode === "Execution" || (plan() && (!!errors.length || s.t === 900));
-  let n = Math.max(1, (end - base) / 180);
+    mode === "Execution" ||
+    (plan() && (!!errors.length || s.t === linden.duration));
+  let n = Math.max(1, (end - base) / linden.turnLength);
   $("labels").innerHTML = Array.from(
     { length: n + 1 },
     (_, i) => "<span>" + stamp(base + ((end - base) * i) / n) + "</span>",
@@ -311,7 +261,7 @@ function refresh() {
   document
     .querySelectorAll<HTMLButtonElement>("nav button")
     .forEach((el, i) => {
-      el.disabled = !plan() || s.t === 900;
+      el.disabled = !plan() || s.t === linden.duration;
       el.classList.toggle("on", i === Number(pen));
     });
   draw();
@@ -364,7 +314,10 @@ function zoom(f: number, x = W / 2, y = H / 2) {
   dy += (y - Y - 450 * k) * (1 - z / old);
   draw();
 }
-const point = (e: PointerEvent) => [(e.offsetX - X) / k, (e.offsetY - Y) / k];
+const point = (e: PointerEvent): Point => [
+  (e.offsetX - X) / k,
+  (e.offsetY - Y) / k,
+];
 cv.onwheel = (e) => {
   e.preventDefault();
   zoom(Math.exp(-e.deltaY * 0.0015), e.offsetX, e.offsetY);
@@ -373,7 +326,7 @@ cv.onpointerdown = (e) => {
   cv.setPointerCapture(e.pointerId);
   let p = point(e);
   drag = { x: e.clientX, y: e.clientY, dx, dy, p };
-  if (!plan() || s.t === 900) return;
+  if (!plan() || s.t === linden.duration) return;
   let i = s.g.findIndex((g, n) => {
     let near = s.g
       .map((h, j) => (dist(g.p, h.p) * k < 18 ? j : -1))
@@ -424,11 +377,15 @@ cv.onpointerup = (e) => {
     !drag.stop &&
     pen &&
     plan() &&
-    s.t < 900
+    s.t < linden.duration
   ) {
     let r = route(s.g[sel]);
     saveUndo();
-    node = r.push([...drag.p, Math.min(900, (r.at(-1)?.[2] ?? s.t) + 120)]) - 1;
+    node =
+      r.push([
+        ...drag.p,
+        Math.min(linden.duration, (r.at(-1)?.[2] ?? s.t) + 120),
+      ]) - 1;
     refresh();
   }
   drag = null;
@@ -438,11 +395,14 @@ onkeydown = (e) => {
   if (e.key === "Escape" && plan()) tool(false);
 };
 function start(m: string, run = true) {
+  pending = m === "Execution" ? resolveTurn(s, s.g, 0) : undefined;
   mode = m;
+  const events = pending?.events ?? (m === "Replay" ? s.events : undefined);
+  tracks = events ? view().g.map((g) => playbackGroup(g, events)) : undefined;
   pen = false;
   node = -1;
   base = view().t;
-  end = m === "Rehearsal" ? 900 : base + 180;
+  end = m === "Rehearsal" ? linden.duration : base + linden.turnLength;
   time = base;
   running = run;
   last = performance.now();
@@ -464,20 +424,17 @@ $("play").onclick = () => {
 };
 $("replay").onclick = () => start("Replay");
 function finish() {
-  s.prev = copy({ t: s.t, g: s.g });
-  s.g.forEach((g) => {
-    g.p = pos(g, end, base);
-    g.r = g.r.map((r) => r.filter((p) => p[2] > end));
-  });
-  s.t = end;
+  const turn = pending!;
+  s = { ...turn.next, prev: turn.start, events: turn.events };
+  pending = undefined;
   stack = [];
   mode = "Planning";
   running = false;
   refresh();
-  if (s.t === 900) results();
+  if (s.t === linden.duration) results();
 }
 $("commit").onclick = () => {
-  if (plan()) return s.t === 900 ? results() : start("Execution");
+  if (plan()) return s.t === linden.duration ? results() : start("Execution");
   if (mode === "Execution") return finish();
   running = false;
   mode = "Planning";
@@ -515,7 +472,11 @@ function help() {
     "<h2>Linden Valley</h2>Bring exactly three courier groups into each green circle by 08:30. Five turns, no real-time deadline. Four routes are started. E and F need your help.<p>Select a letter, choose Draw route and click stops. Click a white stop to edit its arrival, drag to move it, or use ⌫ to delete. Times must increase. Scroll to zoom and drag to pan.</p><p>Use alternate switches to a separate route from the current position. Only the active route runs. Unused future stops remain available next turn.</p><p>Rehearse previews the schedule. Commit runs three minutes. Groups travel in straight lines at the speed set by arrival times. Terrain is illustrative. Save stores one planning snapshot in this browser.</p>",
   );
 }
-function restore(v: State) {
+function restore(v: Snapshot) {
+  // Original browser snapshots stored groups in letter order without IDs.
+  for (const state of [v, v.prev])
+    state?.g.forEach((g, i) => (g.id ??= letters[i]));
+  pending = undefined;
   s = v;
   mode = "Planning";
   running = pen = false;

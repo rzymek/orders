@@ -4,10 +4,16 @@ import {
   readFileSync as read,
   writeFileSync,
 } from "node:fs";
-const script: string = read("dist/game.js", "utf8").replace(
-  "base64,IMAGE",
-  "base64," + read("map.jpg").toString("base64"),
-);
+const simulation = read("dist/simulation.js", "utf8").replace(/^export /gm, "");
+const script: string = read("dist/game.js", "utf8")
+  .replace(
+    /^import (.*) from "\.\/simulation\.js";/m,
+    (_, bindings) => `const ${bindings} = (()=>{
+${simulation}
+return ${bindings};
+})();`,
+  )
+  .replace("base64,IMAGE", "base64," + read("map.jpg").toString("base64"));
 writeFileSync(
   "Orders.html",
   read("index.html", "utf8") + "<script>" + script + "</script>",

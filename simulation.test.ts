@@ -1,0 +1,63 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { linden, resolveTurn, playbackGroup, pos } from "./simulation.ts";
+
+test("five-turn Linden Valley solution", () => {
+  let state = structuredClone(linden.initial);
+  state.g[4].r[0] = [[750, 200, 120]];
+  state.g[5].r[0] = [[990, 640, 120]];
+  for (let turn = 1; turn <= 5; turn++) {
+    const result = resolveTurn(state, state.g, 0);
+    assert.equal(result.next.t, turn * 180);
+    for (const group of state.g) {
+      const track = playbackGroup(group, result.events);
+      for (const offset of [0, 60, 120, 150, 180]) {
+        const t = state.t + offset;
+        const actual = pos(track, t, state.t),
+          expected = pos(group, t, state.t);
+        assert.ok(
+          Math.hypot(actual[0] - expected[0], actual[1] - expected[1]) < 1e-9,
+        );
+      }
+    }
+    state = result.next;
+  }
+  const [north, south] = linden.depots;
+  assert.deepEqual(
+    state.g.map((g) => g.p),
+    [north, north, south, south, north, south],
+  );
+});
+
+test("boundary arrivals, unfinished legs and inactive alternatives", () => {
+  const state = structuredClone(linden.initial);
+  const plans = structuredClone(state.g).reverse();
+  const a = plans.find((g) => g.id === "A")!;
+  a.r[1].unshift([1, 1, 180]);
+  const before = structuredClone(plans);
+  const result = resolveTurn(state, plans, 42);
+  assert.deepEqual(state, linden.initial);
+  assert.deepEqual(plans, before);
+  assert.deepEqual(result.next.g[0].p, [482.5, 395]);
+  assert.deepEqual(result.next.g[0].r, [a.r[0].slice(1), a.r[1].slice(1)]);
+  assert.deepEqual(result.next.g[1].p, [440, 170]);
+  assert.deepEqual(result.next.g[1].r[0], [[750, 200, 420]]);
+  assert.deepEqual(
+    result.events.filter((e) => e.kind === "arrival").map((e) => [e.id, e.t]),
+    [
+      ["A", 120],
+      ["D", 120],
+      ["B", 180],
+      ["C", 180],
+    ],
+  );
+  assert.deepEqual(resolveTurn(state, plans.reverse(), 42), result);
+});
+
+test("reject invalid active timestamps", () => {
+  for (const t of [-1, 0, 120, 119, 901, NaN, Infinity, 120.5]) {
+    const plans = structuredClone(linden.initial.g);
+    plans[0].r[0][1][2] = t;
+    assert.throws(() => resolveTurn(linden.initial, plans, 0), /Invalid plan/);
+  }
+});

@@ -10,10 +10,10 @@ Keep the desktop map, graphical orders, flat group selection, untimed planning a
 
 ## 1. Separate simulation from playback — first pull request
 
-- [ ] Capture the existing five-turn solution as a regression fixture in addition to the Playwright test.
-- [ ] Extract typed scenario, group, stop, plan and turn records from `game.ts`. Give groups stable IDs and distinguish map coordinates from simulation seconds.
-- [ ] Implement a pure `resolveTurn(state, plans, seed)` that returns the next state and timestamped events. Resolve once on commitment. Let the browser render the result at any speed.
-- [ ] Test stops exactly on a turn boundary, unfinished legs, inactive alternatives, invalid timestamps and unchanged input data.
+- [x] Capture the existing five-turn solution as a regression fixture in addition to the Playwright test.
+- [x] Extract typed scenario, group, stop, plan and turn records from `game.ts`. Give groups stable IDs and distinguish map coordinates from simulation seconds.
+- [x] Implement a pure `resolveTurn(state, plans, seed)` that returns the next state and timestamped events. Resolve once on commitment. Let the browser render the result at any speed.
+- [x] Test stops exactly on a turn boundary, unfinished legs, inactive alternatives, invalid timestamps and unchanged input data.
 
 **Done when** normal playback, skipping and replaying produce identical end states. Rehearsal and timeline scrubbing leave the draft unchanged. The existing browser test still passes with `npm test`.
 
