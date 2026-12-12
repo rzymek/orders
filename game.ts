@@ -16,7 +16,11 @@ import {
   type Turn,
   type Point,
 } from "./simulation.js";
-type Snapshot = State & { prev?: State; events?: Turn["events"] };
+type Snapshot = State & {
+  seed?: number;
+  prev?: State;
+  events?: Turn["events"];
+};
 let pending: Turn | undefined;
 let tracks: Group[] | undefined;
 type Drag = {
@@ -69,7 +73,14 @@ function view() {
 function score() {
   return depots.map(
     (_, i) =>
-      s.g.filter((g) => (s.crossing ? g.docked : arrived(g.p)) == i).length,
+      s.g.filter(
+        (g) =>
+          (s.crossing
+            ? (g.completeAt ?? 0) <= s.t
+              ? g.docked
+              : undefined
+            : arrived(g.p)) == i,
+      ).length,
   );
 }
 function draw() {
@@ -170,6 +181,18 @@ function draw() {
     stamp(time) + ":" + String(Math.floor(time % 60)).padStart(2, "0");
   ($("slider") as HTMLInputElement).value = String(time);
 }
+function delayReport() {
+  return s.events
+    ?.filter((e) => e.delay)
+    .map(
+      (e) =>
+        e.id +
+        " unloading +1 min · " +
+        clock(e.t + e.delay!) +
+        (e.t + e.delay! > 900 ? " (late)" : ""),
+    )
+    .join(" / ");
+}
 function refresh() {
   if (plan()) {
     time = base = s.t;
@@ -208,9 +231,11 @@ function refresh() {
         "</i>" +
         (route(h).length
           ? "Scheduled"
-          : arrived(h.p) >= 0
-            ? "Arrived"
-            : "Idle") +
+          : (h.completeAt ?? 0) > s.t
+            ? "Unloading"
+            : (s.crossing ? h.docked !== undefined : arrived(h.p) >= 0)
+              ? "Arrived"
+              : "Idle") +
         "<small>" +
         (h.a ? "Alt" : "") +
         "</small></button>",
@@ -249,7 +274,7 @@ function refresh() {
         "</button>"
       : "";
   $("tip").textContent = !plan()
-    ? "Scrub the timeline or press play"
+    ? (mode === "Replay" && delayReport()) || "Scrub the timeline or press play"
     : errors.length
       ? "⚠ " + (errors.find((e) => e.startsWith(g.id + " ")) ?? errors[0])
       : s.t == linden.duration
@@ -470,7 +495,7 @@ onkeydown = (e) => {
   if (e.key === "Escape" && plan()) tool(false);
 };
 function start(m: string, run = true) {
-  pending = m === "Execution" ? resolveTurn(s, s.g, 0) : undefined;
+  pending = m === "Execution" ? resolveTurn(s, s.g, s.seed ?? 0) : undefined;
   mode = m;
   const events = pending?.events ?? (m === "Replay" ? s.events : undefined);
   tracks = events ? view().g.map((g) => playbackGroup(g, events)) : undefined;
@@ -500,7 +525,7 @@ $("play").onclick = () => {
 $("replay").onclick = () => start("Replay");
 function finish() {
   const turn = pending!;
-  s = { ...turn.next, prev: turn.start, events: turn.events };
+  s = { ...turn.next, seed: turn.seed, prev: turn.start, events: turn.events };
   pending = undefined;
   stack = [];
   mode = "Planning";
@@ -539,7 +564,9 @@ function results() {
       (score().every((x) => x === 3) ? "Delivery complete" : "Time is up") +
       "</h2>North and South received " +
       score().join(" and ") +
-      " groups respectively.<p>Replay the last turn or reset for another attempt.</p>",
+      " groups respectively.<p>" +
+      (delayReport() ?? "") +
+      "</p><p>Replay the last turn or reset for another attempt.</p>",
   );
 }
 function switchPuzzle() {
@@ -554,7 +581,7 @@ function switchPuzzle() {
 function help() {
   if (s.crossing)
     return show(
-      "<h2>Mill Crossing</h2>Deliver three groups to each depot by 08:30. Each depot accepts one group per turn. An arrival exactly at the turn boundary counts toward the ending turn.<p>Draw a route ending inside a green circle. Deliveries are permanent. Travel covers up to 60 map units per minute. Point at the map while drawing to see the earliest arrival. Click a stop to schedule a later turn.</p><p>Select a waypoint and choose Branch here. Draw the new ending, then switch back to keep it in reserve. Both routes go out together. After turn one, an unchanged route starts immediately and edited orders take one minute to arrive.</p>",
+      "<h2>Mill Crossing</h2>Deliver three groups to each depot by 08:30. Each depot accepts one group per turn. An arrival exactly at the turn boundary counts toward the ending turn.<p>Draw a route ending inside a green circle. Deliveries are permanent. One in four unloads takes an extra minute. Arrival reserves the slot, but unloading must finish by 08:30. Rehearsal omits delays. Replay lists them. Travel covers up to 60 map units per minute. Point at the map while drawing to see the earliest arrival. Click a stop to schedule a later turn.</p><p>Select a waypoint and choose Branch here. Draw the new ending, then switch back to keep it in reserve. Both routes go out together. After turn one, an unchanged route starts immediately and edited orders take one minute to arrive.</p>",
     );
   show(
     "<h2>Linden Valley</h2>Bring exactly three courier groups into each green circle by 08:30. Five turns, no real-time deadline. Four routes are started. E and F need your help.<p>Select a letter, choose Draw route and click stops. Click a white stop to edit its arrival, drag to move it, or use ⌫ to delete. Times must increase. Scroll to zoom and drag to pan.</p><p>Use alternate switches to a separate route from the current position. Only the active route runs. Unused future stops remain available next turn.</p><p>Rehearse previews the schedule. Commit runs three minutes. Groups travel in straight lines at the speed set by arrival times. Terrain is illustrative. Save stores one planning snapshot in this browser.</p>",
@@ -565,6 +592,7 @@ function restore(v: Snapshot) {
   for (const state of [v, v.prev])
     state?.g.forEach((g, i) => (g.id ??= letters[i]));
   pending = undefined;
+  if (v.crossing) v.seed ??= crypto.getRandomValues(new Uint32Array(1))[0] || 1;
   s = v;
   ($("puzzle") as HTMLSelectElement).selectedIndex = s.crossing ? 1 : 0;
   mode = "Planning";
@@ -574,7 +602,7 @@ function restore(v: Snapshot) {
 }
 function resetGame() {
   if (confirm("Reset this attempt? Your saved snapshot stays available."))
-    restore(s.crossing ? crossing() : copy(initial));
+    restore(s.crossing ? { ...crossing(), seed: s.seed } : copy(initial));
 }
 function fileOp(write: number) {
   if (!plan()) return show("Return to planning first.");

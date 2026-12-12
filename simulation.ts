@@ -2,7 +2,12 @@ export type Seconds = number;
 export type Point = [x: number, y: number];
 export type Stop = [...Point, arrival: Seconds];
 export type Plan = { id: string; a: number; r: [Stop[], Stop[]] };
-export type Group = Plan & { issued?: Plan["r"]; docked?: number; p: Point };
+export type Group = Plan & {
+  completeAt?: Seconds;
+  issued?: Plan["r"];
+  docked?: number;
+  p: Point;
+};
 export type State = { crossing?: boolean; g: Group[]; t: Seconds };
 export type Scenario = {
   depots: Point[];
@@ -14,6 +19,7 @@ export type TurnEvent = {
   id: string;
   t: Seconds;
   p: Point;
+  delay?: Seconds;
   kind: "arrival" | "boundary" | "dispatch";
 };
 export type Turn = {
@@ -115,11 +121,12 @@ export function resolveTurn(state: State, plans: Plan[], seed: number): Turn {
   const start: State = {
     ...(state.crossing ? { crossing: true } : {}),
     t: state.t,
-    g: state.g.map(({ id, p, docked, issued }) => {
+    g: state.g.map(({ id, p, docked, issued, completeAt }) => {
       const plan = byId.get(id);
       if (!plan || !route(plan) || !validRoute(route(plan), state.t))
         throw new Error("Invalid plan for " + id);
       return structuredClone({
+        ...(completeAt ? { completeAt } : {}),
         ...(issued ? { issued } : {}),
         ...(docked === undefined ? {} : { docked }),
         id,
@@ -139,9 +146,14 @@ export function resolveTurn(state: State, plans: Plan[], seed: number): Turn {
       events.push({ id, t: depart, p: [...group.p], kind: "dispatch" });
     for (const [x, y, arrival] of route(group)) {
       if (arrival > t) break;
-      if (state.crossing && depotAt([x, y]) >= 0)
+      const event: TurnEvent = { id, t: arrival, p: [x, y], kind: "arrival" };
+      if (state.crossing && depotAt([x, y]) >= 0) {
         group.docked = depotAt([x, y]);
-      events.push({ id, t: arrival, p: [x, y], kind: "arrival" });
+        const delay = unloadingDelay(seed, id, arrival);
+        group.completeAt = arrival + delay;
+        if (delay) event.delay = delay;
+      }
+      events.push(event);
     }
     group.p = pos(group, t, depart);
     if (!route(group).some((stop) => stop[2] === t))
@@ -233,4 +245,13 @@ export function branchAt(g: Group, index: number) {
   const prefix = structuredClone(route(g).slice(0, index + 1));
   g.a ^= 1;
   g.r[g.a] = prefix;
+}
+
+// Seed zero runs deterministic fixtures. Independent draws keep group order irrelevant.
+export function unloadingDelay(seed: number, id: string, arrival: Seconds) {
+  if (!seed) return 0;
+  let n = seed ^ Math.imul(arrival, 0x9e3779b1);
+  for (const ch of id) n = Math.imul(n ^ ch.charCodeAt(0), 0x85ebca6b);
+  n = Math.imul(n ^ (n >>> 16), 0xc2b2ae35);
+  return n >>> 0 < 0x40000000 ? 60 : 0;
 }

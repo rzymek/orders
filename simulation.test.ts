@@ -117,3 +117,18 @@ test("prepared switch moves immediately while a revision waits one minute", () =
   );
   assert.deepEqual(turn.next.g[0].p, [300, 490]);
 });
+
+test("seeded unloading explains missed deadlines and replays exactly", () => {
+  const s = crossing();
+  s.g[0].r[0] = [[750, 200, 900]];
+  let next = s;
+  for (let i = 0; i < 4; i++) next = resolveTurn(next, next.g, 0).next;
+  const outcomes = Array.from({ length: 32 }, (_, i) =>
+    resolveTurn(next, next.g, i + 1),
+  );
+  const late = outcomes.find((turn) => turn.next.g[0].completeAt === 960)!;
+  assert.ok(late);
+  assert.ok(outcomes.some((turn) => turn.next.g[0].completeAt === 900));
+  assert.equal(late.events.find((e) => e.id === "A")?.delay, 60);
+  assert.deepEqual(resolveTurn(next, next.g, late.seed), late);
+});

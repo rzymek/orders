@@ -22,7 +22,7 @@ Keep the desktop map, graphical orders, flat group selection, untimed planning a
 - [x] Keep the original puzzle as a tutorial. Add a second fictional courier puzzle with minimum travel times and limited depot capacity. Show the earliest feasible arrival while drawing.
 - [x] Highlight invalid stops and explain how to fix them. Warn about idle groups. Validate only against information available to the player.
 - [x] Let players prepare a branch at a future stop. At planning boundaries, show the effective time of a prepared switch versus a newly drawn revision. Test shorter delays for prepared switches.
-- [ ] Add moderate, seeded schedule variation after deterministic tests pass. Rehearsal shows the intended schedule. Replay explains actual delays.
+- [x] Add moderate, seeded schedule variation after deterministic tests pass. Rehearsal shows the intended schedule. Replay explains actual delays.
 
 **Done when** two distinct schedules can solve the puzzle, impossible timing is rejected, and a player can explain a missed deadline from replay. Aim for 15–30 minutes of untimed solo play.
 
