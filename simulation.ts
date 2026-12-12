@@ -2,8 +2,8 @@ export type Seconds = number;
 export type Point = [x: number, y: number];
 export type Stop = [...Point, arrival: Seconds];
 export type Plan = { id: string; a: number; r: [Stop[], Stop[]] };
-export type Group = Plan & { p: Point };
-export type State = { g: Group[]; t: Seconds };
+export type Group = Plan & { docked?: number; p: Point };
+export type State = { crossing?: boolean; g: Group[]; t: Seconds };
 export type Scenario = {
   depots: Point[];
   initial: State;
@@ -113,20 +113,30 @@ export function resolveTurn(state: State, plans: Plan[], seed: number): Turn {
   if (plans.length !== state.g.length || byId.size !== plans.length)
     throw new Error("Expected one plan per group");
   const start: State = {
+    ...(state.crossing ? { crossing: true } : {}),
     t: state.t,
-    g: state.g.map(({ id, p }) => {
+    g: state.g.map(({ id, p, docked }) => {
       const plan = byId.get(id);
       if (!plan || !route(plan) || !validRoute(route(plan), state.t))
         throw new Error("Invalid plan for " + id);
-      return structuredClone({ id, p, a: plan.a, r: plan.r });
+      return structuredClone({
+        ...(docked === undefined ? {} : { docked }),
+        id,
+        p,
+        a: plan.a,
+        r: plan.r,
+      });
     }),
   };
+  if (issues(start).length) throw new Error("Infeasible plan");
   const events: TurnEvent[] = [];
   const g = structuredClone(start.g);
   for (const group of g) {
     const id = group.id;
     for (const [x, y, arrival] of route(group)) {
       if (arrival > t) break;
+      if (state.crossing && depotAt([x, y]) >= 0)
+        group.docked = depotAt([x, y]);
       events.push({ id, t: arrival, p: [x, y], kind: "arrival" });
     }
     group.p = pos(group, t, start.t);
@@ -136,7 +146,7 @@ export function resolveTurn(state: State, plans: Plan[], seed: number): Turn {
       group.r[i] = group.r[i].filter((stop) => stop[2] > t);
   }
   events.sort((a, b) => a.t - b.t);
-  return { start, next: { t, g }, events, seed };
+  return { start, next: { ...start, t, g }, events, seed };
 }
 
 export function playbackGroup(group: Group, events: TurnEvent[]): Group {
@@ -144,4 +154,63 @@ export function playbackGroup(group: Group, events: TurnEvent[]): Group {
     .filter((e) => e.id === group.id)
     .map((e) => [...e.p, e.t]);
   return { ...group, a: 0, r: [stops, []] };
+}
+
+export function crossing(): State {
+  const state = structuredClone(initial);
+  for (const group of state.g) group.r = [[], []];
+  return { ...state, crossing: true };
+}
+export function depotAt([x, y]: number[]) {
+  return depots.findIndex(([u, v]) => Math.hypot(u - x, v - y) <= 44);
+}
+// One map unit per second, rounded up to the editor's next whole minute.
+export function earliest(from: number[], to: number[], start: Seconds) {
+  return (
+    Math.ceil(
+      (start +
+        Math.max(1, Math.hypot(to[0] - from[0], to[1] - from[1]) - 1e-8)) /
+        60,
+    ) * 60
+  );
+}
+export type Issue = { id: string; index: number; message: string };
+export function issues(state: State) {
+  const result: Issue[] = [];
+  const slots = new Map<string, string>();
+  for (const g of state.g) {
+    let from: number[] = g.p,
+      t = state.t;
+    const stops = route(g);
+    stops.forEach((p, index) => {
+      const add = (message: string) =>
+        result.push({ id: g.id, index, message });
+      if (!validRoute([p], t)) add("Choose a later time by 08:30");
+      else if (state.crossing) {
+        const min = earliest(from, p, t);
+        if (g.docked !== undefined)
+          add("Delivered groups must stay at the depot");
+        else if (p[2] < min)
+          add(
+            min > 900
+              ? "Move closer or remove this stop"
+              : "Allow travel until " + clock(min),
+          );
+        const depot = depotAt(p);
+        if (depot >= 0) {
+          if (index !== stops.length - 1) add("End the route at the depot");
+          const key = depot + "/" + Math.ceil(p[2] / 180);
+          const other = slots.get(key);
+          if (other) add("Share with " + other + " by choosing another turn");
+          else slots.set(key, g.id);
+        }
+      }
+      from = p;
+      t = p[2];
+    });
+  }
+  return result;
+}
+export function clock(t: Seconds) {
+  return new Date((29700 + Math.floor(t)) * 1000).toISOString().slice(11, 16);
 }

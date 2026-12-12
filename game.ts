@@ -1,7 +1,11 @@
 import {
   linden,
   route,
-  validRoute,
+  crossing,
+  issues,
+  earliest,
+  clock,
+  depotAt,
   pos,
   resolveTurn,
   playbackGroup,
@@ -60,7 +64,10 @@ function view() {
   return mode === "Replay" ? s.prev! : (pending?.start ?? s);
 }
 function score() {
-  return depots.map((_, i) => s.g.filter((g) => arrived(g.p) == i).length);
+  return depots.map(
+    (_, i) =>
+      s.g.filter((g) => (s.crossing ? g.docked : arrived(g.p)) == i).length,
+  );
 }
 function draw() {
   W = cv.clientWidth;
@@ -158,10 +165,10 @@ function refresh() {
     time = base = s.t;
     end = linden.duration;
   }
-  errors = [];
-  s.g.forEach((g, i) => {
-    if (!validRoute(route(g), s.t)) errors.push(letters[i]);
-  });
+  errors = issues(s).map(
+    (issue) => issue.id + " " + (issue.index + 1) + " · " + issue.message,
+  );
+  ($("puzzle") as HTMLSelectElement).disabled = !plan();
   let g = s.g[sel],
     r = route(g),
     p = r[node],
@@ -192,7 +199,7 @@ function refresh() {
     )
     .join("");
   $("edit").innerHTML =
-    plan() && s.t < linden.duration
+    plan() && g.docked === undefined && s.t < linden.duration
       ? "<hr><p>Group " +
         letters[sel] +
         " · " +
@@ -345,6 +352,10 @@ cv.onpointerdown = (e) => {
     drag.ignore = true;
     return;
   }
+  if (s.g[sel].docked !== undefined) {
+    drag.ignore = true;
+    return;
+  }
   let j = route(s.g[sel]).findIndex((q) => dist(q, p) * k < 11);
   if (j >= 0) {
     node = j;
@@ -353,6 +364,13 @@ cv.onpointerdown = (e) => {
   }
 };
 cv.onpointermove = (e) => {
+  if (plan() && pen && s.crossing && !drag && !errors.length) {
+    const g = s.g[sel],
+      prev = route(g).at(-1);
+    const min = earliest(prev ?? g.p, point(e), prev?.[2] ?? s.t);
+    $("tip").textContent =
+      min > 900 ? "Out of reach by 08:30" : "Earliest arrival · " + clock(min);
+  }
   if (!drag || drag.ignore) return;
   let u = e.clientX - drag.x,
     v = e.clientY - drag.y;
@@ -384,7 +402,12 @@ cv.onpointerup = (e) => {
     node =
       r.push([
         ...drag.p,
-        Math.min(linden.duration, (r.at(-1)?.[2] ?? s.t) + 120),
+        Math.min(
+          linden.duration,
+          s.crossing
+            ? earliest(r.at(-1) ?? s.g[sel].p, drag.p, r.at(-1)?.[2] ?? s.t)
+            : (r.at(-1)?.[2] ?? s.t) + 120,
+        ),
       ]) - 1;
     refresh();
   }
@@ -467,7 +490,20 @@ function results() {
       " groups respectively.<p>Replay the last turn or reset for another attempt.</p>",
   );
 }
+function switchPuzzle() {
+  const select = $("puzzle") as HTMLSelectElement;
+  if (!plan() || !confirm("Start a new puzzle? Unsaved orders will be lost.")) {
+    select.selectedIndex = s.crossing ? 1 : 0;
+    return;
+  }
+  restore(select.selectedIndex ? crossing() : copy(initial));
+  help();
+}
 function help() {
+  if (s.crossing)
+    return show(
+      "<h2>Mill Crossing</h2>Deliver three groups to each depot by 08:30. Each depot accepts one group per turn. An arrival exactly at the turn boundary counts toward the ending turn.<p>Draw a route ending inside a green circle. Deliveries are permanent. Travel covers up to 60 map units per minute. Point at the map while drawing to see the earliest arrival. Click a stop to schedule a later turn.</p>",
+    );
   show(
     "<h2>Linden Valley</h2>Bring exactly three courier groups into each green circle by 08:30. Five turns, no real-time deadline. Four routes are started. E and F need your help.<p>Select a letter, choose Draw route and click stops. Click a white stop to edit its arrival, drag to move it, or use ⌫ to delete. Times must increase. Scroll to zoom and drag to pan.</p><p>Use alternate switches to a separate route from the current position. Only the active route runs. Unused future stops remain available next turn.</p><p>Rehearse previews the schedule. Commit runs three minutes. Groups travel in straight lines at the speed set by arrival times. Terrain is illustrative. Save stores one planning snapshot in this browser.</p>",
   );
@@ -478,6 +514,7 @@ function restore(v: Snapshot) {
     state?.g.forEach((g, i) => (g.id ??= letters[i]));
   pending = undefined;
   s = v;
+  ($("puzzle") as HTMLSelectElement).selectedIndex = s.crossing ? 1 : 0;
   mode = "Planning";
   running = pen = false;
   stack = [];
@@ -485,7 +522,7 @@ function restore(v: Snapshot) {
 }
 function resetGame() {
   if (confirm("Reset this attempt? Your saved snapshot stays available."))
-    restore(copy(initial));
+    restore(s.crossing ? crossing() : copy(initial));
 }
 function fileOp(write: number) {
   if (!plan()) return show("Return to planning first.");

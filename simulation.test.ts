@@ -61,3 +61,33 @@ test("reject invalid active timestamps", () => {
     assert.throws(() => resolveTurn(linden.initial, plans, 0), /Invalid plan/);
   }
 });
+
+import { crossing, issues } from "./simulation.ts";
+test("two schedules deliver three per depot at Mill Crossing", () => {
+  for (const times of [
+    [600, 300, 360, 420, 780, 780],
+    [780, 420, 360, 600, 600, 780],
+  ]) {
+    let state = crossing();
+    state.g.forEach(
+      (g, i) =>
+        (g.r[0] = [[...linden.depots[[0, 0, 1, 1, 0, 1][i]], times[i]]]),
+    );
+    for (let i = 0; i < 5; i++) {
+      assert.deepEqual(issues(state), []);
+      state = resolveTurn(state, state.g, 0).next;
+    }
+    assert.deepEqual(
+      state.g.map((g) => g.docked),
+      [0, 0, 1, 1, 0, 1],
+    );
+  }
+});
+test("reject impossible travel and double bookings", () => {
+  const state = crossing();
+  state.g[0].r[0] = [[750, 200, 60]];
+  assert.throws(() => resolveTurn(state, state.g, 0));
+  state.g[0].r[0][0][2] = 600;
+  state.g[1].r[0] = [[750, 200, 720]];
+  assert.throws(() => resolveTurn(state, state.g, 0));
+});
