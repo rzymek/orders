@@ -7,8 +7,9 @@ and serves the standalone game at `/` from `dist/site`. The Worker answers
 `GET /api/health` with `{"ok":true}`. Multiplayer storage is deferred until
 the match API exists.
 
-For automatic deployment, connect this repository to Workers Builds.
-Use Worker name `orders`, production branch `main`, the repository root,
-Node.js 24 and deploy command `npx wrangler deploy`. No separate build
-command is needed. To check the bundle locally without publishing, run
-`npx wrangler deploy --dry-run`.
+GitHub Actions runs the browser tests on pushes to main. To enable deployment,
+register a workers.dev subdomain in Cloudflare and set two repository Actions
+secrets, CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN (Workers Scripts Edit
+for that account). Run Deploy Orders manually on main once after adding them.
+Future pushes deploy after tests pass. Leave Workers Builds disconnected to
+avoid duplicate deployments.
