@@ -170,6 +170,18 @@ export function service(path: string) {
         locked: match.locked[seat],
         score: points(seat, state),
         history: match.history.map((r) => r[seat]),
+        ...(match.history.length === 5
+          ? {
+              review: {
+                briefs,
+                scores: [
+                  points(0, match.states[0]),
+                  points(1, match.states[1]),
+                ],
+                rounds: match.history,
+              },
+            }
+          : {}),
       });
     } catch {
       send(400, { error: "Invalid request" });

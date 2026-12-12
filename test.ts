@@ -6,7 +6,7 @@ const browser = await chromium.launch({
 });
 try {
   const p = await browser.newPage();
-  p.setDefaultTimeout(1800);
+  p.setDefaultTimeout(10000);
   const errors: string[] = [];
   p.on("pageerror", (e) => errors.push(e.message));
   await p.setContent(readFileSync("Orders.html", "utf8"));

@@ -31,7 +31,7 @@ Keep the desktop map, graphical orders, flat group selection, untimed planning a
 - [x] Give each player a private briefing and different scoring rules. For example, one courier service scores early arrivals while the other scores deliveries spread across both depots. Publish the shared capacity and tie rules before commitment.
 - [x] Add a Node.js service with private invitation links, separate player identities and durable storage for drafts, commitments, resolved turns and scenario versions.
 - [x] Lock each submitted plan. Resolve both together exactly once, regardless of submission order. Reject stale turn numbers and handle duplicate requests safely.
-- [ ] Send each browser only its permitted briefing, events and score. Keep the opponent’s draft and hidden objectives on the server until the final review.
+- [x] Send each browser only its permitted briefing, events and score. Keep the opponent’s draft and hidden objectives on the server until the final review.
 - [ ] Use the same match flow for live and asynchronous play. Allow independent playback, reconnection and resumption after a server restart.
 
 **Done when** two isolated browser sessions finish a match, including a disconnect after the first commitment. Verify that neither client receives private opponent data and that simultaneous submissions produce one result.
