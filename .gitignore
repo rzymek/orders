@@ -5,3 +5,4 @@ Orders.html
 .wrangler/
 .dev.vars*
 .env*
+orders.sqlite*

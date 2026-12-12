@@ -1,0 +1,54 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { once } from "node:events";
+import type { AddressInfo } from "node:net";
+import { service } from "./server.ts";
+import { briefs } from "./match.ts";
+
+test("private drafts survive restart", async (t) => {
+  const dir = mkdtempSync(tmpdir() + "/orders-");
+  const start = async () => {
+    const app = service(dir + "/test.sqlite").listen(0, "127.0.0.1");
+    await once(app, "listening");
+    return app;
+  };
+  let app = await start();
+  const close = async () => {
+    app.close();
+    await once(app, "close");
+  };
+  t.after(async () => {
+    await close();
+    rmSync(dir, { recursive: true });
+  });
+  const post = (path: string, authorization = "", body = {}) =>
+    fetch(
+      "http://127.0.0.1:" +
+        (app.address() as AddressInfo).port +
+        "/api/" +
+        path,
+      {
+        method: "POST",
+        headers: { authorization, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    );
+  const [a, b] = (await (await post("create")).json()).links.map(
+    (link: string) => link.slice(2),
+  );
+  assert.notEqual(a, b);
+  assert.equal((await post("view", "unknown")).status, 401);
+  const view = async (key: string) => (await post("view", key)).json();
+  const plans = (await view(a)).draft;
+  plans[0].r[0] = [[321.25, 390, 120]];
+  assert.equal((await post("draft", a, { turn: 1, plans })).status, 200);
+  await close();
+  app = await start();
+  assert.deepEqual((await view(a)).draft, plans);
+  const other = await view(b);
+  assert.equal(other.brief, briefs[1]);
+  assert.ok(!JSON.stringify(other).includes(briefs[0]));
+  assert.ok(!JSON.stringify(other).includes("321.25"));
+});
