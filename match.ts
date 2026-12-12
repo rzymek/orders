@@ -58,3 +58,21 @@ export function points(seat: Seat, state: State) {
   const north = accepted.filter((g) => g.docked === 0).length;
   return 2 * (accepted.length + Math.min(north, accepted.length - north));
 }
+
+// Blue files a full schedule before play and keeps it even after a refusal.
+export function scriptedOrders(seed: number): Plan[] {
+  let n = seed;
+  return crossing().g.map(({ id }, i) => {
+    n = (Math.imul(n, 1664525) + 1013904223) >>> 0;
+    const arrival =
+      [600, 300, 180, 420, 600, 300][i] + (i !== 2 && n >>> 31 ? 60 : 0);
+    return {
+      id,
+      a: 0,
+      r: [
+        [[...(i < 3 ? ([750, 200] as const) : ([990, 640] as const)), arrival]],
+        [],
+      ],
+    };
+  });
+}

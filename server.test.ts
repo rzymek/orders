@@ -100,4 +100,29 @@ test("private drafts survive restart", async (t) => {
     (await post("commit", b, { turn: 6, plans: final.draft })).status,
     409,
   );
+
+  const practice = async (path: string, key = "") => {
+    const { links } = await (await post(path, key)).json();
+    assert.equal(links.length, 1);
+    const token = links[0].slice(2);
+    for (let turn = 1; turn <= 5; turn++) {
+      const player = await view(token);
+      assert.equal(player.turn, turn);
+      assert.equal(player.review, undefined);
+      const plans = player.draft;
+      if (turn === 1 && path === "retry") plans[2].r[0] = [[750, 200, 180]];
+      assert.equal((await post("commit", token, { turn, plans })).status, 200);
+    }
+    return { token, review: (await view(token)).review };
+  };
+  const run = await practice("practice"),
+    retry = await practice("retry", run.token);
+  assert.deepEqual(run.review.scores, [0, 18]);
+  assert.deepEqual(retry.review.practice.previous, [0, 18]);
+  assert.equal(retry.review.scores[0], 5);
+  assert.equal(retry.review.practice.seed, run.review.practice.seed);
+  assert.deepEqual(
+    retry.review.rounds[0][1].turn.start,
+    run.review.rounds[0][1].turn.start,
+  );
 });

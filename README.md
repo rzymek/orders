@@ -19,3 +19,5 @@ avoid duplicate deployments.
 Run `npm start` and open http://127.0.0.1:3000. Choose **New match**, keep one seat link and share the other privately. Each link grants full control of its seat. Save drafts before leaving. Locked plans and results persist automatically. Reopen the same link to resume. After turn five both players can review both services.
 
 For remote play, put this Node process behind HTTPS with a persistent writable volume. Configure `HOST`, `PORT` and `ORDERS_DB` (default `orders.sqlite`). Restrict access to trusted players because anyone reaching the service can create matches. The standalone file and Workers deployment remain solo.
+
+Choose **Practice** on the Node home page to face a scripted Blue service. **Retry same schedule** after turn five keeps the seed and shows the previous scores. Each attempt has a separate private link.

@@ -500,7 +500,9 @@ onkeydown = (e) => {
 function start(m: string, run = true) {
   pending = m === "Execution" ? resolveTurn(s, s.g, s.seed ?? 0) : undefined;
   mode = m;
-  const events = pending?.events ?? (m === "Replay" ? (reviewing?.round.turn.events ?? s.events) : undefined);
+  const events =
+    pending?.events ??
+    (m === "Replay" ? (reviewing?.round.turn.events ?? s.events) : undefined);
   tracks = events ? view().g.map((g) => playbackGroup(g, events)) : undefined;
   pen = false;
   node = -1;
@@ -689,7 +691,7 @@ function reviewTimeline() {
 }
 function results() {
   if (online?.review) {
-    const { briefs, scores } = online.review;
+    const { briefs, scores, practice } = online.review;
     return show(
       "<h2>" +
         (scores[0] === scores[1]
@@ -701,6 +703,14 @@ function results() {
         briefs
           .map((b, i) => "<p>" + b + " · " + scores[i] + " pts</p>")
           .join("") +
+        (practice
+          ? "<p>Seed " +
+            practice.seed +
+            (practice.previous
+              ? " · Previous Amber / Blue " + practice.previous.join(" / ")
+              : "") +
+            '</p><button id="retry" onclick="practice()">Retry same schedule</button>'
+          : "") +
         reviewTimeline(),
     );
   }
@@ -786,7 +796,13 @@ type MatchView = {
   draft: Group[];
   score: number;
   history: PersonalRound[];
-  review?: { scores: number[]; briefs: string[]; rounds: PersonalRound[][] };
+  practice?: boolean;
+  review?: {
+    practice?: { seed: number; previous?: number[] };
+    scores: number[];
+    briefs: string[];
+    rounds: PersonalRound[][];
+  };
 };
 let online: MatchView | undefined;
 let syncing = false;
@@ -802,6 +818,15 @@ async function requestMatch(action: string) {
   });
   if (!response.ok) throw Error(String(response.status));
   return response.json();
+}
+async function practice() {
+  try {
+    const { links } = await requestMatch(online ? "retry" : "practice");
+    location.hash = links[0].slice(1);
+    location.reload();
+  } catch {
+    show("Unable to start practice. Try again.");
+  }
 }
 async function createMatch() {
   try {
@@ -900,7 +925,9 @@ function onlineControls() {
   } else if (plan() && !errors.length && !pen)
     $("tip").textContent = online.review
       ? "Match complete · Open results"
-      : "Shared depots · Save your draft before leaving";
+      : online.practice
+        ? "Practice · Blue follows a fixed schedule"
+        : "Shared depots · Save your draft before leaving";
 }
 
 if ($("create") && token) {

@@ -1,4 +1,4 @@
-import { settle } from "./match.ts";
+import { scriptedOrders, settle } from "./match.ts";
 import { issues } from "./simulation.ts";
 import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
@@ -17,6 +17,7 @@ import { type Plan, type State } from "./simulation.ts";
 
 type Pair<T> = [T, T];
 type Match = {
+  practice?: { seed: number; previous?: number[] };
   version: string;
   states: Pair<State>;
   drafts: Pair<Plan[]>;
@@ -67,7 +68,7 @@ export function service(path: string) {
   );
   const html = readFileSync("Orders.html", "utf8").replace(
     "<header>",
-    '<header><button id="create" onclick="createMatch()">New match</button>',
+    '<header><button id="create" onclick="createMatch()">New match</button><button onclick="practice()">Practice</button>',
   );
   const server = createServer(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
@@ -95,7 +96,27 @@ export function service(path: string) {
         if (raw.length > 64000) return send(413, {});
       }
       const body = JSON.parse(raw);
-      if (req.url === "/api/create") {
+      const key = hash(req.headers.authorization ?? "");
+      if (
+        ["/api/create", "/api/practice", "/api/retry"].includes(req.url ?? "")
+      ) {
+        let practice: Match["practice"];
+        if (req.url === "/api/practice")
+          practice = { seed: randomBytes(4).readUInt32LE() };
+        if (req.url === "/api/retry") {
+          const row = db
+            .prepare("SELECT data FROM matches WHERE amber=?")
+            .get(key);
+          if (!row) return send(401, {});
+          const prior: Match = JSON.parse(String(row.data));
+          if (!prior.practice || prior.history.length !== 5)
+            return send(409, {});
+          practice = {
+            seed: prior.practice.seed,
+            previous: [points(0, prior.states[0]), points(1, prior.states[1])],
+          };
+        }
+
         const tokens = [
           randomBytes(32).toString("hex"),
           randomBytes(32).toString("hex"),
@@ -103,19 +124,23 @@ export function service(path: string) {
         const states = opening();
         const match: Match = {
           version,
+          practice,
           states,
           drafts: [plans(states[0]), plans(states[1])],
           locked: [false, false],
           history: [],
         };
+        if (practice) match.drafts[1] = scriptedOrders(practice.seed);
         db.prepare("INSERT INTO matches VALUES(?,?,?)").run(
           hash(tokens[0]),
           hash(tokens[1]),
           JSON.stringify(match),
         );
-        return send(201, { links: tokens.map((token) => "/#" + token) });
+        return send(201, {
+          links: tokens.slice(0, practice ? 1 : 2).map((token) => "/#" + token),
+        });
       }
-      const key = hash(req.headers.authorization ?? "");
+
       const row = db
         .prepare("SELECT rowid,amber,data FROM matches WHERE amber=? OR blue=?")
         .get(key, key);
@@ -146,6 +171,7 @@ export function service(path: string) {
             });
             if (errors.length) return send(422, { errors });
             match.locked[seat] = true;
+            if (match.practice) match.locked[1] = true;
             if (match.locked.every(Boolean)) {
               const result = settle(match.states, match.drafts);
               match.history.push(result);
@@ -165,6 +191,7 @@ export function service(path: string) {
       send(200, {
         version,
         seat,
+        practice: !!match.practice,
         brief: briefs[seat],
         rules,
         turn: match.history.length + 1,
@@ -176,6 +203,7 @@ export function service(path: string) {
         ...(match.history.length === 5
           ? {
               review: {
+                practice: match.practice,
                 briefs,
                 scores: [
                   points(0, match.states[0]),
