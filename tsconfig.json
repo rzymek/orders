@@ -1,1 +1,1 @@
-{"compilerOptions":{"strict":true,"target":"ES2022","types":[],"outDir":"dist"},"files":["game.ts"]}
+{"compilerOptions":{"strict":true,"target":"ES2022","types":[],"outDir":"dist"},"files":["game.ts","worker.ts"]}

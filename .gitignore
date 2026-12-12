@@ -1,3 +1,7 @@
 node_modules/
 dist/
 Orders.html
+
+.wrangler/
+.dev.vars*
+.env*
