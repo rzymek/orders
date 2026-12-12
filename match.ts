@@ -66,7 +66,7 @@ export function scriptedOrders(seed: number): Plan[] {
   return crossing().g.map(({ id }, i) => {
     n = (Math.imul(n, 1664525) + 1013904223) >>> 0;
     const arrival =
-      [600, 300, 180, 420, 600, 300][i] + (i !== 2 && n >>> 31 ? 60 : 0);
+      [600, 300, 180, 420, 660, 300][i] + (i !== 2 && n >>> 31 ? 60 : 0);
     return {
       id,
       a: 0,
