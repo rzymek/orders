@@ -25,10 +25,11 @@ export function settle(
   plans: [Plan[], Plan[]],
 ): [Round, Round] {
   if (states[0].t !== states[1].t) throw new Error("Turn mismatch");
-  const rounds: [Round, Round] = [0, 1].map((i) => ({
+  const resolve = (i: Seat): Round => ({
     turn: resolveTurn(states[i], plans[i], 0),
     denied: [],
-  })) as [Round, Round];
+  });
+  const rounds: [Round, Round] = [resolve(0), resolve(1)];
   const priority = (states[0].t / 180) % 2;
   for (const depot of [0, 1]) {
     const attempts = rounds.flatMap(({ turn }, seat) =>
