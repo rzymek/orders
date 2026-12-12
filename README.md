@@ -1,0 +1,1 @@
+Use Node.js 24. Run npm ci and npm run build to generate Orders.html. Open that file in a desktop browser. For tests run npx playwright install chromium then npm test, or set CHROMIUM to an existing executable.

@@ -1,0 +1,280 @@
+<!doctype html><meta charset="utf-8" /><title>ORDERS · Linden Valley</title>
+<style>
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    font: 14px Arial;
+    color: #122541;
+    display: grid;
+    grid-template-rows: 58px 1fr 84px;
+    height: 100vh;
+    overflow: hidden;
+    background: #102441;
+  }
+  header,
+  footer {
+    display: flex;
+    align-items: center;
+    color: white;
+    padding: 0 22px;
+    gap: 16px;
+    font-weight: bold;
+  }
+  strong {
+    font-size: 23px;
+    letter-spacing: 2px;
+    border-right: 1px solid #53627a;
+    padding-right: 20px;
+  }
+  button,
+  select,
+  input {
+    font: inherit;
+    color: inherit;
+  }
+  button,
+  select {
+    cursor: pointer;
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    padding: 10px;
+    font-weight: 600;
+  }
+  button:hover {
+    background: #849dc335;
+  }
+  button:disabled {
+    opacity: 0.42;
+    cursor: default;
+  }
+  .blue,
+  .on {
+    background: #125ef1 !important;
+    color: white;
+  }
+  .blue:hover {
+    filter: brightness(0.92);
+  }
+  #phase,
+  #valid {
+    color: #7aefd2;
+  }
+  #clock {
+    margin-left: auto;
+    font: bold 18px monospace;
+  }
+  main {
+    position: relative;
+    overflow: hidden;
+  }
+  canvas {
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    cursor: grab;
+  }
+  aside,
+  nav,
+  article,
+  #tip,
+  dialog {
+    position: absolute;
+    background: #fffffff7;
+    border: 1px solid #152e482b;
+    border-radius: 10px;
+    box-shadow: 0 3px 14px #162b4621;
+    padding: 6px;
+  }
+  aside {
+    right: 16px;
+    top: 16px;
+    width: 194px;
+    max-height: calc(100% - 32px);
+    overflow: auto;
+  }
+  nav,
+  article {
+    left: 16px;
+    top: 18px;
+    display: grid;
+    font-size: 21px;
+  }
+  nav button,
+  article button {
+    width: 40px;
+    height: 42px;
+    padding: 4px;
+  }
+  article {
+    top: auto;
+    bottom: 15px;
+  }
+  aside button {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+  }
+  aside b {
+    display: block;
+    padding: 10px;
+  }
+  i {
+    font-style: normal;
+    background: #165ee6;
+    color: white;
+    width: 23px;
+    line-height: 21px;
+    text-align: center;
+    border-radius: 3px;
+  }
+  aside small {
+    margin-left: auto;
+  }
+  hr {
+    border: 0;
+    border-top: 1px solid #dae1ec;
+  }
+  #tip {
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 10px 16px;
+    font-size: 13px;
+    pointer-events: none;
+  }
+  #rail {
+    flex: 1;
+    margin: 0 16px;
+  }
+  #labels {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+  }
+  input[type="range"] {
+    width: 100%;
+    margin: 12px 0 0;
+    appearance: none;
+    height: 5px;
+    border-radius: 6px;
+    accent-color: #74efd4;
+    cursor: pointer;
+  }
+  footer button {
+    padding: 13px 17px;
+    border: 1px solid #ffffff65;
+  }
+  dialog {
+    margin: auto;
+    padding: 25px;
+    width: 440px;
+    line-height: 1.55;
+    color: inherit;
+  }
+  dialog::backdrop {
+    background: #08183480;
+  }
+  select,
+  input[type="time"] {
+    background: white;
+    color: #14243b;
+    border: 1px solid #ccd5de;
+    padding: 6px;
+  }
+  #edit {
+    padding: 6px;
+  }
+  #edit button {
+    justify-content: center;
+  }
+  #edit input {
+    width: 100%;
+  }
+  #edit p {
+    margin: 7px 0;
+    font-size: 12px;
+  }
+  #commit {
+    white-space: nowrap;
+  }
+  header button {
+    padding: 6px;
+  }
+  @media (max-width: 980px) {
+    header,
+    footer {
+      gap: 6px;
+      padding: 0 8px;
+      font-size: 12px;
+    }
+    aside {
+      width: 160px;
+    }
+    #tip {
+      max-width: 50%;
+    }
+  }
+</style>
+<header>
+  <strong>ORDERS</strong>Linden Valley <span id="turn"></span
+  ><span id="phase"></span><span id="clock"></span
+  ><button onclick="help()">Briefing</button
+  ><button onclick="fileOp(1)">Save</button
+  ><button onclick="fileOp(0)">Load</button
+  ><button onclick="resetGame()">Reset</button>
+</header>
+<main>
+  <canvas></canvas>
+  <nav>
+    <button title="Select / pan" onclick="tool(false)">✥</button
+    ><button title="Draw route" onclick="tool(true)">
+      <svg
+        width="24"
+        height="24"
+        stroke="currentColor"
+        fill="none"
+        stroke-width="2"
+      >
+        <path d="M3 20L11 7L21 4" />
+        <circle cx="3" cy="20" r="2" />
+        <circle cx="21" cy="4" r="2" />
+      </svg></button
+    ><button title="Undo" onclick="undo()">↶</button
+    ><button title="Remove selected or last stop" onclick="removeStop()">
+      ⌫
+    </button>
+  </nav>
+  <article>
+    <button onclick="zoom(1.25)">+</button><button onclick="zoom(0.8)">−</button
+    ><button
+      title="Fit map"
+      onclick="
+        z = 1;
+        dx = dy = 0;
+        draw();
+      "
+    >
+      ⌖
+    </button>
+  </article>
+  <aside>
+    <b id="goal"></b>
+    <div id="groups"></div>
+    <div id="edit"></div>
+  </aside>
+  <div id="tip"></div>
+</main>
+<footer>
+  <button id="play"></button><button id="replay">↺ Replay</button>
+  <div id="rail">
+    <div id="labels"></div>
+    <input id="slider" type="range" min="0" step="1" value="0" />
+  </div>
+  <span id="valid"></span><button id="commit" class="blue"></button>
+</footer>
+<dialog id="modal"></dialog>
